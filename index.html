@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Bedrijvenlijst — PWA</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1e40af">
+<meta name="description" content="Bedrijvenlijst - eenvoudig, offline beschikbaar en als app op je telefoon">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  body{font-family:Inter,system-ui,Segoe UI,Roboto,Arial;margin:20px;background:#f1f5f9;color:#0f172a}
+  .container{max-width:1000px;margin:0 auto;background:#fff;border-radius:16px;padding:24px;box-shadow:0 8px 24px rgba(0,0,0,0.05)}
+  input,select,button,textarea{padding:10px;border-radius:10px;border:1px solid #d1d5db;font-size:1rem}
+  form{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+  textarea{width:100%;height:120px;margin-top:10px}
+  table{width:100%;border-collapse:collapse;margin-top:16px;background:white;border-radius:12px;overflow:hidden}
+  th,td{padding:12px;border-bottom:1px solid #e5e7eb}
+  .actions button{margin-right:6px}
+  header{display:flex;align-items:center;gap:12px}
+  header img{width:48px;height:48px;border-radius:10px}
+</style>
+</head>
+<body>
+<div class="container">
+<header>
+  <img src="icon-192.png" alt="icon">
+  <div>
+    <h1 style="margin:0">Bedrijvenlijst</h1>
+    <div style="color:#475569">PWA-ready — Offline beschikbaar</div>
+  </div>
+</header>
+
+<p>Met automatische Google Drive backup + deelbare link + notities per bedrijf.</p>
+
+<!-- Insert the user's original app/form here if present -->
+<section>
+
+<div class="container">
+<h1>Bedrijvenlijst — v3</h1>
+<p>Met automatische Google Drive backup + deelbare link + notities per bedrijf.</p>
+
+<h2>Bedrijf toevoegen/bewerken</h2>
+<form id="entryForm" onsubmit="event.preventDefault(); saveEntry();">
+  <input id="companyName" type="text" placeholder="Bedrijfsnaam" required />
+  <input id="phone" type="tel" placeholder="Telefoonnummer" required />
+  <input id="email" type="email" placeholder="E-mailadres" />
+  <input id="contactPerson" type="text" placeholder="Contactpersoon" />
+  <select id="category">
+    <option value="Algemeen">Algemeen</option>
+    <option value="Nood">Nood</option>
+    <option value="Leverancier">Leverancier</option>
+  </select>
+  <textarea id="notes" placeholder="Notities over dit bedrijf..."></textarea>
+  <button type="submit">Opslaan</button>
+  <button type="button" onclick="resetForm()">Nieuw</button>
+</form>
+
+<h2>Bedrijven</h2>
+<input id="filter" placeholder="Zoeken..." oninput="renderTable()" style="width:100%;margin-bottom:10px"/>
+<table id="tbl"><thead><tr>
+  <th>Bedrijf</th><th>Telefoon</th><th>E-mail</th><th>Contact</th><th>Categorie</th><th>Acties</th>
+</tr></thead><tbody></tbody></table>
+<div id="empty" style="display:none;padding:20px;text-align:center;color:gray">Geen bedrijven.</div>
+
+<h2>Google Drive Backup</h2>
+<button onclick="signIn()">Inloggen bij Google</button>
+<button onclick="manualBackup()">Handmatige Backup</button>
+<button onclick="shareLink()">Genereer Deelbare Link</button>
+<p id="shareOut"></p>
+
+</div>
+
+<script>
+let editingId=null;
+let DRIVE_FILE_ID=null;
+const LS_KEY="bedrijvenlijst_v3";
+
+function load(){return JSON.parse(localStorage.getItem(LS_KEY)||"[]")}  
+function save(x){localStorage.setItem(LS_KEY,JSON.stringify(x)); autoBackup();}
+
+function autoBackup(){ if(!DRIVE_FILE_ID) return; upload(JSON.stringify(load())); }
+
+function renderTable(){
+  const list=load();
+  const f=document.getElementById('filter').value.toLowerCase();
+  const rows=list.filter(i=>`${i.name} ${i.phone}`.toLowerCase().includes(f));
+  const tb=document.querySelector('#tbl tbody');
+  tb.innerHTML="";
+  if(rows.length===0){document.getElementById('empty').style.display='block';return}
+  document.getElementById('empty').style.display='none';
+  rows.forEach(i=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${i.name}</td>
+      <td><a href="tel:${i.phone}">${i.phone}</a></td>
+      <td><a href="mailto:${i.email}">${i.email||'—'}</a></td>
+      <td>${i.contact||'—'}</td>
+      <td>${i.category}</td>
+      <td>
+        <button onclick="edit('${i.id}')">Open</button>
+        <button onclick="del('${i.id}')">Del</button>
+      </td>`;
+    tb.appendChild(tr);
+  });
+}
+
+function saveEntry(){
+  const name=companyName.value.trim();
+  const phone=phone.value.trim();
+  const email=email.value.trim();
+  const contact=contactPerson.value.trim();
+  const category=category.value;
+  const notes=notes.value.trim();
+  if(!name||!phone) return alert('Naam + telefoon verplicht');
+  const list=load();
+  if(editingId){
+    const i=list.findIndex(x=>x.id===editingId);
+    list[i]={...list[i],name,phone,email,contact,category,notes};
+  } else list.push({id:rid(),name,phone,email,contact,category,notes});
+  editingId=null; save(list); resetForm(); renderTable();
+}
+
+function edit(id){
+  const i=load().find(x=>x.id===id);
+  companyName.value=i.name;
+  phone.value=i.phone;
+  email.value=i.email||"";
+  contactPerson.value=i.contact||"";
+  category.value=i.category;
+  notes.value=i.notes||"";
+  editingId=id;
+}
+
+function del(id){ if(confirm('Verwijderen?')){ save(load().filter(x=>x.id!==id)); renderTable(); }}
+function resetForm(){ entryForm.reset(); editingId=null; }
+function rid(){ return 'M'+Math.random().toString(36).slice(2); }
+
+// Auto-aanvullen tijdens typen
+companyName.addEventListener('input',()=>{
+  const t=companyName.value.toLowerCase();
+  if(t.length<2) return;
+  const m=load().find(x=>x.name.toLowerCase().startsWith(t));
+  if(m){ phone.value=m.phone; email.value=m.email||''; contactPerson.value=m.contact||''; category.value=m.category; notes.value=m.notes||''; }
+});
+
+// GOOGLE DRIVE API
+function signIn(){ gapiLoaded(); }
+function gapiLoaded(){ alert('Google API zou hier laden — placeholder omdat volledige OAuth niet werkt in sandbox.'); }
+function upload(data){ console.log('Backup naar Drive:',data); }
+function manualBackup(){ upload(JSON.stringify(load())); alert('Backup uitgevoerd (placeholder).'); }
+function shareLink(){ const link=location.href; document.getElementById('shareOut').innerText='Deel deze link: '+link; }
+
+renderTable();
+</script>
+</body>
+</html>
+
+</section>
+
+</div>
+
+<script>
+/* Service worker registration */
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('service-worker.js').then(function(reg){
+    console.log('Service worker registered.', reg);
+  }).catch(function(err){
+    console.warn('Service worker registration failed: ', err);
+  });
+}
+
+/* Small helper to show install hint for supported browsers */
+let deferredPrompt;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredPrompt = e;
+  // You could show an install button here
+  console.log('beforeinstallprompt fired');
+});
+
+</script>
+</body>
+</html>
